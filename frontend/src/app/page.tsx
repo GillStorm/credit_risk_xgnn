@@ -2,9 +2,11 @@
 
 import React, { useCallback, useState } from "react";
 import { AdverseActionModal } from "@/components/AdverseActionModal";
+import { BorrowerSimulatorView } from "@/components/BorrowerSimulatorView";
 import { DashboardLayout } from "@/components/DashboardLayout";
 import { GraphCanvas } from "@/components/GraphCanvas";
 import { RiskGaugeCard } from "@/components/RiskGaugeCard";
+import { BorrowerSession, SignInView } from "@/components/SignInView";
 import { APPLICANT_CASES, ApplicantCase } from "@/data/mockApplicants";
 
 const API_BASE_URL =
@@ -31,6 +33,14 @@ interface BackendEvaluateResponse {
 }
 
 export default function HomePage() {
+  const [roleView, setRoleView] = useState<
+    "signin" | "borrower" | "underwriter"
+  >("signin");
+  const [borrowerSession, setBorrowerSession] = useState<BorrowerSession>({
+    name: "Alex Mercer",
+    email: "alex.mercer@example.com",
+  });
+
   const [selectedCase, setSelectedCase] = useState<ApplicantCase>(
     APPLICANT_CASES[0]
   );
@@ -53,9 +63,10 @@ export default function HomePage() {
     const timeoutId = setTimeout(() => controller.abort(), 2500);
 
     try {
-      const resp = await fetch(`${API_BASE_URL}/api/evaluate/${encodeURIComponent(skId)}`, {
-        signal: controller.signal,
-      });
+      const resp = await fetch(
+        `${API_BASE_URL}/api/evaluate/${encodeURIComponent(skId)}`,
+        { signal: controller.signal }
+      );
       clearTimeout(timeoutId);
 
       if (!resp.ok) {
@@ -106,6 +117,27 @@ export default function HomePage() {
     }
   }, []);
 
+  if (roleView === "signin") {
+    return (
+      <SignInView
+        onEnterBorrower={(session) => {
+          setBorrowerSession(session);
+          setRoleView("borrower");
+        }}
+        onEnterUnderwriter={() => setRoleView("underwriter")}
+      />
+    );
+  }
+
+  if (roleView === "borrower") {
+    return (
+      <BorrowerSimulatorView
+        session={borrowerSession}
+        onSwitchRole={() => setRoleView("signin")}
+      />
+    );
+  }
+
   const isNoticeSent = Boolean(sentNotices[selectedCase.id]);
   const isManualReviewRequested = Boolean(manualReviews[selectedCase.id]);
 
@@ -117,6 +149,10 @@ export default function HomePage() {
         inferenceMode={inferenceMode}
         loadingCase={loadingCase}
         onSelectCaseId={handleSelectCaseId}
+        onSwitchRole={() => {
+          setModalOpen(false);
+          setRoleView("signin");
+        }}
         leftColumn={<GraphCanvas applicant={selectedCase} />}
         rightColumn={
           <RiskGaugeCard

@@ -8,7 +8,13 @@ End-to-end PyTorch Geometric (PyG) pipeline for **credit default risk prediction
 
 ```text
 credit_risk_xgnn/
+├── api.py                      # FastAPI backend (GET /api/evaluate/{sk_id}, POST /api/predict-custom)
 ├── data/                       # Kaggle CSVs / processed PyG graph
+├── frontend/                   # Next.js + TypeScript + Tailwind FinTech XAI UI
+│   └── src/
+│       ├── app/                # Page entry & global Revolut Dark Mode theme
+│       ├── components/         # SignInView, BorrowerSimulatorView, DashboardLayout, GraphCanvas, RiskGaugeCard, AdverseActionModal
+│       └── data/               # Applicant queue & simulator fallback data
 ├── plots/                      # Training curves, feature importance & 2-hop subgraphs
 ├── src/
 │   ├── __init__.py
@@ -17,6 +23,7 @@ credit_risk_xgnn/
 │   ├── train.py                # NeighborLoader, Focal/BCE Loss, XGBoost baseline
 │   ├── explain.py              # PyG GNNExplainer (MX & ME masks)
 │   └── visualize.py            # NetworkX risk subgraphs & metric plots
+├── paper.tex                   # IEEE Conference Paper manuscript
 ├── requirements.txt
 └── main.py                     # CLI entry point
 ```
@@ -62,6 +69,17 @@ python main.py --mode train --epochs 15 --loss focal
 # Step 4: Generate GNNExplainer subgraphs & feature importance plots
 python main.py --mode explain --risk-threshold 0.50 --max-explain 5
 ```
+
+### 4. Launch Full-Stack Web Platform (FastAPI + Next.js)
+```bash
+# Terminal 1 — FastAPI Inference Backend (from credit_risk_xgnn/)
+uvicorn api:app --host 0.0.0.0 --port 8000
+
+# Terminal 2 — Next.js FinTech XAI Frontend (from credit_risk_xgnn/frontend/)
+npm install
+npm run dev
+```
+Open `http://localhost:3000` to access the **Borrower Portal** (live loan simulator with co-signer contagion testing) and the **Underwriter Audit Console** (`SK_ID_100002`, `SK_ID_260993`, `SK_ID_378939`).
 
 ---
 

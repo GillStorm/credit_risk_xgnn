@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
-import { Loader2, Search, ShieldCheck, UserCheck } from "lucide-react";
+import { ArrowLeftRight, Loader2, Search, ShieldCheck, UserCheck } from "lucide-react";
 import { ApplicantCase } from "@/data/mockApplicants";
 
 interface DashboardLayoutProps {
@@ -10,6 +10,7 @@ interface DashboardLayoutProps {
   inferenceMode: "live" | "fallback";
   loadingCase: boolean;
   onSelectCaseId: (skId: string) => void;
+  onSwitchRole: () => void;
   leftColumn: React.ReactNode;
   rightColumn: React.ReactNode;
 }
@@ -20,6 +21,7 @@ export function DashboardLayout({
   inferenceMode,
   loadingCase,
   onSelectCaseId,
+  onSwitchRole,
   leftColumn,
   rightColumn,
 }: DashboardLayoutProps) {
@@ -161,15 +163,27 @@ export function DashboardLayout({
             )}
           </form>
 
-          {/* Underwriter Profile Pill */}
-          <div className="hidden md:flex items-center gap-2.5 rounded-full bg-[#121620] border border-white/[0.07] pl-2.5 pr-4 py-1.5 shrink-0">
-            <div className="h-7 w-7 rounded-full bg-[#1F2633] flex items-center justify-center text-xs font-semibold text-white">
-              <UserCheck className="w-3.5 h-3.5 text-[#8A94A6]" />
+          {/* Underwriter Profile + Switch Role Pill */}
+          <div className="flex items-center gap-2.5 shrink-0">
+            <div className="hidden md:flex items-center gap-2.5 rounded-full bg-[#121620] border border-white/[0.07] pl-2.5 pr-4 py-1.5">
+              <div className="h-7 w-7 rounded-full bg-[#1F2633] flex items-center justify-center text-xs font-semibold text-white">
+                <UserCheck className="w-3.5 h-3.5 text-[#8A94A6]" />
+              </div>
+              <div className="leading-tight">
+                <div className="text-xs font-medium text-white">Aarush Garg</div>
+                <div className="text-[11px] text-[#525C6C]">Senior Underwriter</div>
+              </div>
             </div>
-            <div className="leading-tight">
-              <div className="text-xs font-medium text-white">Aarush Garg</div>
-              <div className="text-[11px] text-[#525C6C]">Senior Underwriter</div>
-            </div>
+
+            <button
+              type="button"
+              onClick={onSwitchRole}
+              className="bg-[#1F2633] text-white hover:bg-[#2A3445] rounded-full py-2.5 px-4 border border-white/5 text-xs font-medium inline-flex items-center gap-2 transition-colors"
+            >
+              <ArrowLeftRight className="w-3.5 h-3.5 text-[#8A94A6]" />
+              <span className="hidden sm:inline">Switch Role / Sign Out</span>
+              <span className="sm:hidden">Switch</span>
+            </button>
           </div>
         </div>
       </header>
