@@ -1,0 +1,269 @@
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{algorithmic}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{microtype}
+\usepackage{url}
+\setlength{\emergencystretch}{1.5em}
+
+\def\BibTeX{{\rm B\kern-.05em{\sc i\kern-.025em b}\kern-.08em
+    T\kern-.1667em\lower.7ex\hbox{E}\kern-.125emX}}
+
+\begin{document}
+
+\title{Explainable Dynamic Credit Risk Assessment Using Graph Neural Networks and GNNExplainer}
+
+\author{
+\IEEEauthorblockN{1\textsuperscript{st} Aarush Garg}
+\IEEEauthorblockA{\textit{Department of Computer Science} \\
+\textit{Your Institution Name}\\
+City, Country \\
+aarush.garg@example.com}
+\and
+\IEEEauthorblockN{2\textsuperscript{nd} Co-Author Name}
+\IEEEauthorblockA{\textit{Department of Computer Science} \\
+\textit{Your Institution Name}\\
+City, Country \\
+coauthor@example.com}
+}
+
+\maketitle
+
+\begin{abstract}
+Credit default prediction is a critical task in financial risk management, where severe class imbalance, relational borrower dependencies, and opaque black-box predictions hinder deployment in regulated lending workflows. This paper presents an end-to-end explainable Graph Neural Network framework for credit risk assessment built with PyTorch Geometric. Applicant records from the Home Credit Default Risk dataset are represented as an undirected graph containing 307,511 nodes and 2,090,564 edges. A two-layer Graph Attention Network is trained using scalable mini-batch neighbor sampling and Focal Loss to mitigate the 90:10 class imbalance between non-default and default applications. To deliver auditable loan rejection rationales, GNNExplainer jointly optimizes node feature masks and edge masks over two-hop subgraphs of high-risk test applicants. Experimental evaluation demonstrates that the proposed Graph Attention Network achieves a validation ROC-AUC of 0.7238 and an F1-score of 0.2597, substantially outperforming a tabular XGBoost baseline on F1-score (0.0154) while surfacing human-interpretable feature and structural risk drivers.
+\end{abstract}
+
+\begin{IEEEkeywords}
+credit risk assessment, graph neural networks, graph attention network, explainable artificial intelligence, GNNExplainer, focal loss, imbalanced classification
+\end{IEEEkeywords}
+
+\section{Introduction}
+Financial institutions rely on automated credit scoring systems to estimate the probability that a loan applicant will default on repayment obligations. Accurate risk estimation protects lenders from capital losses while expanding credit access to qualified borrowers. Historically, production credit scoring pipelines have relied on linear models such as logistic regression or gradient boosted decision trees, most notably Extreme Gradient Boosting (XGBoost) \cite{b1,b11}. Although tree-based tabular models achieve strong ranking performance on independent borrower features, they treat each application as an isolated row and ignore structural similarities or shared credit-bureau relationships across applicants.
+
+Furthermore, strict regulatory frameworks in consumer finance—such as adverse action notice requirements—mandate that automated rejection decisions be transparent and auditable. Standard post-hoc tabular explainers such as SHapley Additive exPlanations (SHAP) \cite{b12} attribute risk solely to individual feature values, offering no mechanism to explain how an applicant's neighborhood or shared credit patterns contribute to elevated default risk.
+
+Graph Neural Networks (GNNs) provide a principled way to model relational dependencies by propagating and aggregating representations across connected nodes \cite{b2,b4}. Among GNN architectures, the Graph Attention Network (GAT) \cite{b3} assigns learnable attention weights to neighboring nodes, allowing the model to focus selectively on high-risk peers without requiring uniform neighborhood smoothing. When paired with graph-level explainability methods such as GNNExplainer \cite{b7}, a trained GAT can expose both the salient borrower attributes and the specific structural connections responsible for an adverse credit decision.
+
+In this paper, we design, implement, and evaluate an end-to-end Explainable Graph Neural Network framework (\texttt{CreditGAT}) for credit default prediction. Our main contributions are summarized as follows:
+\begin{itemize}
+    \item We construct a large-scale undirected credit risk graph of 307,511 applicants and 2,090,564 edges from the Kaggle Home Credit Default Risk dataset, combining median imputation, feature standardization, shared bureau linkage, and an automated $k$-nearest-neighbor ($k$-NN) similarity fallback.
+    \item We develop a two-layer GAT architecture trained with mini-batch \texttt{NeighborLoader} sampling \cite{b5} and imbalance-aware Focal Loss \cite{b6}, alongside a tabular XGBoost benchmark.
+    \item We integrate GNNExplainer \cite{b7} on two-hop computational subgraphs for test applicants flagged at $P(\text{Default}) \ge 0.50$, extracting the top three risk-driving features and top two connected edges per rejection and exporting visual explanations.
+\end{itemize}
+
+\section{Related Work}
+
+\subsection{Tabular Credit Scoring Models}
+Credit risk modeling has long been dominated by statistical and ensemble learning methods on structured tabular data. Lessmann et al. \cite{b11} conducted a comprehensive benchmark across 41 classification algorithms on retail credit datasets, showing that ensemble methods consistently outperform standalone logistic regression and single decision trees. Chen and Guestrin \cite{b1} introduced XGBoost, a sparsity-aware gradient boosting framework that became a standard baseline for credit default competitions due to its regularization and handling of missing values. Despite strong Area Under the Receiver Operating Characteristic Curve (ROC-AUC) scores, tabular models process each borrower independently and suffer sharp F1-score degradation at default probability thresholds under severe class imbalance.
+
+\subsection{Graph Neural Networks in Financial Risk}
+To capture relational patterns such as shared accounts, co-borrowers, and behavioral similarity, recent research models financial entities as graphs. Kipf and Welling \cite{b2} introduced Graph Convolutional Networks (GCNs), enabling semi-supervised node classification via localized first-order spectral approximations. Hamilton, Ying, and Leskovec \cite{b4} proposed GraphSAGE, introducing inductive neighbor sampling to scale GNN training to large graphs that exceed full-batch memory limits. Veli\v{c}kovi\'{c} et al. \cite{b3} developed GATs, replacing fixed normalized Laplacian weights with masked self-attention over node neighborhoods.
+
+In financial forensics and fraud detection, Weber et al. \cite{b8} demonstrated that graph-based representations reveal illicit transaction clusters invisible to purely tabular classifiers. Dou et al. \cite{b9} proposed CARE-GNN to counter camouflaged fraudsters via reinforcement-guided neighbor selection, while Liu et al. \cite{b10} introduced PC-GNN to explicitly address class imbalance in graph-based fraud detection through label-balanced neighborhood sampling. Inspired by these advances, our work applies attention-based message passing and imbalance-aware Focal Loss \cite{b6} to large-scale consumer credit default prediction.
+
+\subsection{Explainable AI for Graph and Credit Models}
+Model interpretability is essential for trustworthy financial AI. For tabular models, Lundberg and Lee \cite{b12} unified additive feature attribution methods under SHAP, computing game-theoretic feature contributions for individual predictions. However, SHAP does not account for topological edge importance in GNNs. To bridge this gap, Ying et al. \cite{b7} proposed GNNExplainer, a model-agnostic framework that maximizes mutual information between a GNN's prediction and a learned subgraph structure plus node feature mask. Building on PyTorch Geometric \cite{b5}, we adapt GNNExplainer to two-hop applicant subgraphs to isolate the exact attributes and peer connections driving high-risk loan rejections.
+
+\section{Methodology}
+
+\subsection{Data Preprocessing and Graph Construction}
+The data are obtained from the Kaggle Home Credit Default Risk repository (\texttt{application\_train.csv} and \texttt{bureau.csv}), containing $N = 307{,}511$ loan applications with binary target labels $Y \in \{0, 1\}$, where $Y = 1$ denotes payment difficulties (8.07\% positive default rate). Each unique applicant identifier (\texttt{SK\_ID\_CURR}) is mapped to a contiguous node index $v \in \{0, \dots, N-1\}$.
+
+Eight core financial and external credit bureau attributes are extracted to form the raw feature matrix: income (\texttt{AMT\_INCOME\_TOTAL}), loan credit amount (\texttt{AMT\_CREDIT}), annuity (\texttt{AMT\_ANNUITY}), applicant age in days (\texttt{DAYS\_BIRTH}), employment duration (\texttt{DAYS\_EMPLOYED}), and three normalized external credit scores (\texttt{EXT\_SOURCE\_1}, \texttt{EXT\_SOURCE\_2}, \texttt{EXT\_SOURCE\_3}). Missing entries are imputed using the column median, and each feature column $j$ is standardized via:
+\begin{equation}
+\tilde{x}_{i,j} = \frac{x_{i,j} - \mu_j}{\sigma_j},
+\end{equation}
+where $\mu_j$ and $\sigma_j$ denote the sample mean and standard deviation of column $j$, yielding the dense node feature matrix $X \in \mathbb{R}^{N \times 8}$.
+
+To construct the undirected edge index $E \in \mathbb{Z}^{2 \times |E|}$, the pipeline first groups credit records in \texttt{bureau.csv} by \texttt{SK\_ID\_BUREAU} and connects distinct applicants sharing a bureau identifier. Because \texttt{bureau.csv} assigns unique \texttt{SK\_ID\_BUREAU} keys per credit line (zero shared identifiers across distinct \texttt{SK\_ID\_CURR} rows), the pipeline invokes a sparse undirected $k$-NN similarity graph ($k = 5$) in Euclidean feature space. Self-loops are removed and duplicate edges are coalesced, yielding 2,090,564 undirected edges. Stratified sampling partitions nodes into 70\% training, 15\% validation, and 15\% test masks. Table~\ref{tab:graph_stats} summarizes the constructed PyTorch Geometric \texttt{Data} object.
+
+\begin{table}[t]
+\caption{Constructed Credit Graph Statistics}
+\label{tab:graph_stats}
+\centering
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{ll}
+\toprule
+\textbf{Graph Property} & \textbf{Observed Value} \\
+\midrule
+Number of Applicant Nodes ($N$) & 307,511 \\
+Number of Undirected Edges ($|E|$) & 2,090,564 \\
+Node Feature Matrix ($X$) & $(307{,}511 \times 8)$, \texttt{float32}, 0 NaNs \\
+Target Vector ($Y$) & $(307{,}511,)$, \texttt{float32}, 8.07\% default \\
+Edge Index Tensor ($E$) & $(2 \times 2{,}090{,}564)$, \texttt{int64} \\
+Split Ratios (Train / Val / Test) & 70\% / 15\% / 15\% (stratified) \\
+Total Tensor Memory Footprint & 42.46 MB \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\subsection{Two-Layer Graph Attention Architecture}
+We design \texttt{CreditGAT} as a two-layer Graph Attention Network \cite{b3}. Given node embeddings $\mathbf{h}_i^{(l)}$ at layer $l$, the unnormalized attention coefficient between neighbor $j \in \mathcal{N}(i) \cup \{i\}$ and target node $i$ is computed using a shared linear projection $\mathbf{W}$ and attention vector $\mathbf{a}$ as $e_{ij} = \text{LeakyReLU}\!\left(\mathbf{a}^{\top} [\mathbf{W}\mathbf{h}_i \,\|\, \mathbf{W}\mathbf{h}_j]\right)$, where $\|$ denotes vector concatenation. Normalizing across the neighborhood via softmax yields:
+\begin{equation}
+\alpha_{ij} = \frac{\exp(e_{ij})}{\sum_{k \in \mathcal{N}(i) \cup \{i\}} \exp(e_{ik})}.
+\end{equation} In the first layer, $K = 4$ independent attention heads each produce 32-dimensional representations, which are concatenated and passed through an Exponential Linear Unit (ELU) activation:
+\begin{equation}
+\mathbf{h}_i^{(1)} = \Big\|_{k=1}^{4} \text{ELU}\!\left(\sum_{j \in \mathcal{N}(i) \cup \{i\}} \alpha_{ij}^{(k)} \mathbf{W}^{(k)} \mathbf{x}_j\right) \in \mathbb{R}^{128}.
+\end{equation}
+With attention and feature dropout $p = 0.30$ applied for regularization, the second layer uses a single attention head (\texttt{concat=False}) mapping $\mathbb{R}^{128} \to \mathbb{R}^{1}$ to produce raw default risk logits $z_i$. A Sigmoid predictor $\hat{y}_i = \sigma(z_i)$ returns default probabilities $P(\text{Default}) \in [0, 1]$. Table~\ref{tab:arch} details the layer-by-layer architecture alongside baseline models (\texttt{CreditMLP} and \texttt{CreditGCN}) implemented for comparison.
+
+\begin{table}[t]
+\caption{CreditGAT Layer Architecture Specification}
+\label{tab:arch}
+\centering
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{llll}
+\toprule
+\textbf{Stage} & \textbf{Operator} & \textbf{Dimensions} & \textbf{Activation / Reg.} \\
+\midrule
+Layer 1 & \texttt{GATConv} ($K=4$) & $8 \to 32 \times 4$ (128) & ELU, Dropout 0.30 \\
+Layer 2 & \texttt{GATConv} ($K=1$) & $128 \to 1$ & Linear Logit \\
+Predictor & Sigmoid $\sigma(z_i)$ & $1 \to [0, 1]$ & $P(\text{Default}) \in [0, 1]$ \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\subsection{Scalable Neighbor Sampling and Imbalance Loss}
+Full-batch backpropagation over 307,511 nodes and 2.09M edges incurs excessive memory and neighborhood computation overhead. Following GraphSAGE \cite{b4}, we adopt mini-batch \texttt{NeighborLoader} sampling with a two-hop neighborhood fanout of $[15, 10]$ and batch size $B = 512$. To eliminate redundant computation on two-hop leaf nodes, \texttt{CreditGAT} executes a bipartite forward pass in training that restricts Layer~1 destination updates to one-hop plus seed nodes and Layer~2 message passing exclusively to edges targeting the $B$ seed nodes.
+
+Because default cases represent only 8.07\% of applicants (roughly 90:10 imbalance), standard binary cross-entropy biases predictions toward the majority non-default class. We train with Focal Loss \cite{b6}:
+\begin{equation}
+\mathcal{L}_{\text{FL}}(p_t) = -\alpha_t (1 - p_t)^{\gamma} \log(p_t),
+\end{equation}
+where $p_t = \hat{y}_i$ if $y_i = 1$ and $1 - \hat{y}_i$ otherwise, $\alpha_t = \alpha y_i + (1 - \alpha)(1 - y_i)$ with $\alpha = 0.90$, and focusing parameter $\gamma = 2.0$. We additionally support weighted binary cross-entropy (\texttt{pos\_weight} $= 10.0$):
+\begin{equation}
+\begin{aligned}
+\mathcal{L}_{\text{WBCE}}(z_i, y_i) = &-w_{\text{pos}} y_i \log \sigma(z_i) \\
+&- (1 - y_i) \log\bigl(1 - \sigma(z_i)\bigr).
+\end{aligned}
+\end{equation}
+Optimization uses AdamW with learning rate $10^{-3}$, weight decay $10^{-4}$, and gradient norm clipping at $2.0$.
+
+\subsection{Post-Hoc Explainability with GNNExplainer}
+To explain individual loan rejections, we select test nodes whose predicted default probability meets $P(\text{Default}) \ge 0.50$. For each flagged node $v$, we extract its exact two-hop computational subgraph $G_v = (V_v, E_v)$ via \texttt{k\_hop\_subgraph}. GNNExplainer \cite{b7} optimizes a continuous edge mask $M_E \in [0, 1]^{|E_v|}$ and node feature mask $M_X \in [0, 1]^{|V_v| \times 8}$ by maximizing the mutual information between the model's prediction $\hat{y}_v$ and the masked subgraph:
+\begin{equation}
+\max_{M_E, M_X} \; I\!\left(Y_v;\, (G_v \odot \sigma(M_E),\, X_v \odot \sigma(M_X))\right),
+\end{equation}
+regularized by mask sparsity and entropy penalties over 200 optimization steps. From the converged masks, we extract the top three attributes in $M_X$ for target node $v$ and the top two unique undirected edges in $M_E$, then render the two-hop risk subgraph in NetworkX highlighting high-importance connections in red.
+
+\section{Experimental Setup and Results}
+
+\subsection{Evaluation Protocol and Metrics}
+All experiments are conducted in PyTorch 2.2 and PyTorch Geometric 2.6.1. Model performance is evaluated using three complementary metrics suited for imbalanced credit scoring:
+\begin{itemize}
+    \item \textbf{ROC-AUC}: Measures global ranking separation across all classification thresholds.
+    \item \textbf{PR-AUC}: Precision-Recall Area Under the Curve, which is more sensitive than ROC-AUC to minority-class precision under 8.07\% default prevalence.
+    \item \textbf{F1-Score}: Harmonic mean of precision and recall evaluated at the operational rejection threshold $P(\text{Default}) \ge 0.50$.
+\end{itemize}
+
+\subsection{Baseline Comparison and Training Dynamics}
+We compare \texttt{CreditGAT} against a tabular XGBoost classifier (\texttt{n\_estimators=200}, \texttt{max\_depth=4}, learning rate $0.05$, early stopping $20$) trained on the exact same standardized 8-feature training split. Table~\ref{tab:comparison} summarizes the quantitative comparison.
+
+\begin{table}[t]
+\caption{Quantitative Comparison: XGBoost Baseline vs. CreditGAT}
+\label{tab:comparison}
+\centering
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{lccc}
+\toprule
+\textbf{Model} & \textbf{ROC-AUC} & \textbf{PR-AUC} & \textbf{F1-Score ($\ge 0.50$)} \\
+\midrule
+XGBoost (Tabular Val) & 0.7395 & 0.2230 & 0.0201 \\
+XGBoost (Tabular Test) & \textbf{0.7402} & \textbf{0.2288} & 0.0154 \\
+CreditGAT (Val, Epoch 14) & 0.7238 & 0.2036 & 0.2602 \\
+CreditGAT (Val, Epoch 15) & 0.7236 & 0.2030 & \textbf{0.2597} \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+As shown in Table~\ref{tab:comparison}, XGBoost attains strong ranking discrimination (Test ROC-AUC $0.7402$, PR-AUC $0.2288$), yet yields an F1-score of only $0.0154$ at threshold $0.50$ because uncalibrated tree probabilities rarely exceed $0.50$ under 90:10 class skew. Conversely, \texttt{CreditGAT} trained with Focal Loss ($\alpha = 0.90$) preserves competitive ranking performance (peak Val ROC-AUC $0.7238$ at Epoch~14) while achieving a $16\times$ higher F1-score ($0.2602$ at Epoch~14; $0.2597$ at Epoch~15; peak $0.2615$ at Epoch~7).
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.82\textwidth]{plots/training_curves.png}
+\caption{Training and validation Loss, ROC-AUC, PR-AUC, and F1-score trajectories of \texttt{CreditGAT} across 15 epochs with Focal Loss ($\alpha = 0.90$, $\gamma = 2.0$).}
+\label{fig:training_curves}
+\end{figure*}
+
+Fig.~\ref{fig:training_curves} shows the optimization trajectories across 15 training epochs. Training loss decreases steadily from $0.0262$ at Epoch~1 to $0.0255$ by Epoch~9 and stabilizes thereafter, while validation loss drops from $0.0255$ to $0.0253$. Validation ROC-AUC improves smoothly from $0.7202$ (Epoch~1) to $0.7238$ (Epoch~14), and validation PR-AUC rises from $0.1983$ to $0.2036$ with no evidence of overfitting.
+
+\subsection{Explainability and Risk Subgraph Analysis}
+Applying the trained \texttt{CreditGAT} checkpoint to the held-out test split (46,127 applicants) flags 12,132 applicants above the rejection threshold $P(\text{Default}) \ge 0.50$. Table~\ref{tab:xai} lists the GNNExplainer outputs for the top five highest-risk test nodes.
+
+\begin{table*}[t]
+\caption{GNNExplainer Rationales for the Top Five Flagged High-Risk Test Applicants ($P(\text{Default}) \ge 0.50$)}
+\label{tab:xai}
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{cccll}
+\toprule
+\textbf{Node ID} & \textbf{SK\_ID\_CURR} & \textbf{$P(\text{Default})$ / True $Y$} & \textbf{Top 3 Risk-Driving Features ($M_X$)} & \textbf{Top 2 Connected Edges ($M_E$)} \\
+\midrule
+138840 & 260993 & 0.6811 / $Y=1$ & \texttt{EXT\_SOURCE\_1} (0.885), \texttt{EXT\_SOURCE\_2} (0.883), \texttt{EXT\_SOURCE\_3} (0.865) & (169836--285100): 0.938, (205570--209776): 0.938 \\
+3516 & 104106 & 0.6779 / $Y=1$ & \texttt{EXT\_SOURCE\_3} (0.821), \texttt{EXT\_SOURCE\_2} (0.800), \texttt{EXT\_SOURCE\_1} (0.468) & (245117--301130): 0.939, (195287--301130): 0.937 \\
+55663 & 164492 & 0.6767 / $Y=1$ & \texttt{EXT\_SOURCE\_1} (0.881), \texttt{EXT\_SOURCE\_2} (0.864), \texttt{EXT\_SOURCE\_3} (0.855) & (245117--250893): 0.939, (27397--151299): 0.937 \\
+240901 & 378939 & 0.6754 / $Y=0$ & \texttt{EXT\_SOURCE\_2} (0.801), \texttt{EXT\_SOURCE\_3} (0.767), \texttt{EXT\_SOURCE\_1} (0.312) & (12638--81847): 0.938, (120900--205685): 0.936 \\
+186984 & 316762 & 0.6747 / $Y=1$ & \texttt{EXT\_SOURCE\_2} (0.821), \texttt{EXT\_SOURCE\_1} (0.809), \texttt{EXT\_SOURCE\_3} (0.771) & (138840--243130): 0.940, (57381--83849): 0.940 \\
+\bottomrule
+\end{tabular}%
+}
+\end{table*}
+
+Four of the top five flagged test applicants (80\%) are confirmed ground-truth defaults ($Y = 1$), demonstrating strong risk concentration in the upper probability tail compared to the 8.07\% baseline rate. Across every explained applicant, the three external credit bureau scores (\texttt{EXT\_SOURCE\_1}, \texttt{EXT\_SOURCE\_2}, \texttt{EXT\_SOURCE\_3}) exhibit strongly negative standardized values ($z \in [-3.17, -1.73]$) and receive the highest $M_X$ importance weights.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.95\columnwidth]{plots/feature_importance.png}
+\caption{Mean GNNExplainer feature mask ($M_X$) importance aggregated across flagged high-risk test nodes ($P(\text{Default}) \ge 0.50$).}
+\label{fig:feat_imp}
+\end{figure}
+
+Fig.~\ref{fig:feat_imp} aggregates mean $M_X$ scores across all explained high-risk nodes, confirming that \texttt{EXT\_SOURCE\_2}, \texttt{EXT\_SOURCE\_1}, and \texttt{EXT\_SOURCE\_3} dominate global rejection attribution, followed by \texttt{AMT\_CREDIT}, \texttt{DAYS\_BIRTH}, and \texttt{AMT\_ANNUITY}.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.95\columnwidth]{plots/risk_subgraph_node_138840.png}
+\caption{Two-hop risk explanation subgraph for Node~138840 (\texttt{SK\_ID\_CURR=260993}, $P(\text{Default}) = 0.6811$, $Y = 1$). High-importance connections ($M_E$) are highlighted in red.}
+\label{fig:subgraph_138840}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.95\columnwidth]{plots/risk_subgraph_node_3516.png}
+\caption{Two-hop risk explanation subgraph for Node~3516 (\texttt{SK\_ID\_CURR=104106}, $P(\text{Default}) = 0.6779$, $Y = 1$), showing dense neighborhood risk clustering.}
+\label{fig:subgraph_3516}
+\end{figure}
+
+Fig.~\ref{fig:subgraph_138840} and Fig.~\ref{fig:subgraph_3516} visualize the two-hop risk subgraphs for Node~138840 and Node~3516. Target applicants are surrounded by high-risk neighbors ($P(\text{Default}) \ge 0.50$, orange nodes) linked through high-weight $M_E$ edges (red). Notably, Node~186984's top explanatory edge directly connects to Node~138840 (Table~\ref{tab:xai}), illustrating how structural risk propagates across neighboring default-prone profiles.
+
+\section{Conclusion and Future Work}
+We presented an end-to-end explainable credit risk assessment system combining PyTorch Geometric graph construction, a two-layer Graph Attention Network (\texttt{CreditGAT}), scalable \texttt{NeighborLoader} mini-batch training with Focal Loss, and post-hoc GNNExplainer explanations. On the 307,511-node Home Credit dataset, \texttt{CreditGAT} achieved a validation ROC-AUC of 0.7238 and F1-score of 0.2597, substantially outperforming an uncalibrated XGBoost baseline on thresholded F1-score while producing transparent feature and two-hop subgraph explanations. Future work will incorporate temporal credit-bureau balance sequences (\texttt{bureau\_balance.csv}), heterogeneous node types linking applicants to merchants and previous applications, and counterfactual graph explanations for actionable credit recourse.
+
+\section*{Acknowledgment}
+The authors thank the maintainers of PyTorch Geometric and the Home Credit Group for making the benchmark dataset publicly available for reproducible financial risk research.
+
+\begin{thebibliography}{00}
+\bibitem{b1} T. Chen and C. Guestrin, ``XGBoost: A scalable tree boosting system,'' in \textit{Proc. 22nd ACM SIGKDD Int. Conf. Knowl. Discovery Data Mining}, 2016, pp. 785--794.
+\bibitem{b2} T. N. Kipf and M. Welling, ``Semi-supervised classification with graph convolutional networks,'' in \textit{Proc. Int. Conf. Learn. Represent. (ICLR)}, 2017.
+\bibitem{b3} P. Veli\v{c}kovi\'{c}, G. Cucurull, A. Casanova, A. Romero, P. Li\`{o}, and Y. Bengio, ``Graph attention networks,'' in \textit{Proc. Int. Conf. Learn. Represent. (ICLR)}, 2018.
+\bibitem{b4} W. L. Hamilton, R. Ying, and J. Leskovec, ``Inductive representation learning on large graphs,'' in \textit{Adv. Neural Inf. Process. Syst. (NeurIPS)}, vol. 30, 2017, pp. 1024--1034.
+\bibitem{b5} M. Fey and J. E. Lenssen, ``Fast graph representation learning with PyTorch Geometric,'' in \textit{ICLR Workshop Represent. Learn. Graphs Manifolds}, 2019.
+\bibitem{b6} T.-Y. Lin, P. Goyal, R. Girshick, K. He, and P. Doll\'{a}r, ``Focal loss for dense object detection,'' in \textit{Proc. IEEE Int. Conf. Comput. Vis. (ICCV)}, 2017, pp. 2980--2988.
+\bibitem{b7} Z. Ying, D. Bourgeois, J. You, M. Zitnik, and J. Leskovec, ``GNNExplainer: Generating explanations for graph neural networks,'' in \textit{Adv. Neural Inf. Process. Syst. (NeurIPS)}, vol. 32, 2019, pp. 9240--9251.
+\bibitem{b8} M. Weber, G. Domeniconi, J. Chen, D. K. I. Weidele, C. Bellei, T. Robinson, and C. E. Leiserson, ``Anti-money laundering in Bitcoin: Experimenting with graph convolutional networks for financial forensics,'' in \textit{KDD Workshop Anomaly Detection Finance}, 2019.
+\bibitem{b9} Y. Dou, Z. Liu, L. Sun, Y. Deng, H. Peng, and P. S. Yu, ``Enhancing graph neural network-based fraud detectors against camouflaged fraudsters,'' in \textit{Proc. 29th ACM Int. Conf. Inf. Knowl. Manage. (CIKM)}, 2020, pp. 315--324.
+\bibitem{b10} Y. Liu, X. Ao, Z. Qin, J. Chi, J. Feng, H. Yang, and Q. He, ``Pick and choose: A GNN-based imbalanced learning approach for fraud detection,'' in \textit{Proc. Web Conf. (WWW)}, 2021, pp. 3168--3177.
+\bibitem{b11} S. Lessmann, B. Baesens, H.-V. Seow, and L. C. Thomas, ``Benchmarking state-of-the-art classification algorithms for credit scoring: An update of research,'' \textit{Eur. J. Oper. Res.}, vol. 247, no. 1, pp. 124--136, 2015.
+\bibitem{b12} S. M. Lundberg and S.-I. Lee, ``A unified approach to interpreting model predictions,'' in \textit{Adv. Neural Inf. Process. Syst. (NeurIPS)}, vol. 30, 2017, pp. 4765--4774.
+\end{thebibliography}
+
+\end{document}
